@@ -64,29 +64,7 @@ public class DeviceCategorySelection {
     
     private final String rtaSupportedGetInXml  = "<inArgs>\n"
             + " <scannerID>1</scannerID>\n"
-            + "</inArgs>";
-    
-    private final String rtaRegisterInXml  = "<inArgs>\n" 
-            +"  <scannerID>1</scannerID>\n" 
-            +"  <cmdArgs>\n" 
-            +"        <arg-xml>\n" 
-            +"            <rtaevent_list>\n" 
-            +"                <rtaevent>\n" 
-            +"                    <id>38004</id>\n" 
-            +"                    <stat>7</stat>\n" 
-            +"                    <onlimit>Not set</onlimit>\n" 
-            +"                    <offlimit>Not applicable</offlimit>\n" 
-            +"                </rtaevent>\n" 
-            +"                 <rtaevent>\n" 
-            +"                    <id>38001</id>\n" 
-            +"                    <stat>7</stat>\n" 
-            +"                    <onlimit>Not set</onlimit>\n" 
-            +"                    <offlimit>Not applicable</offlimit>\n" 
-            +"                </rtaevent>\n" 
-            +"            </rtaevent_list>\n" 
-            +"        </arg-xml>\n" 
-            +"    </cmdArgs>\n" 
-            +"</inArgs>";
+            + "</inArgs>";   
     
     private final String rtaUnregisterInXml ="<inArgs>\n" 
             +"    <scannerID>1</scannerID>\n" 
@@ -268,9 +246,9 @@ public class DeviceCategorySelection {
 
         List<DirectIOBinding> cmd = new ArrayList<>();
 
-        String[] command = new String[]{"GET_SCANNERS", "RSM_ATTR_GETALL", "RSM_ATTR_GET", "RSM_ATTR_GETNEXT", "RSM_ATTR_SET", "RSM_ATTR_STORE", "DIO_NCR_SCANNER_NOF", "DIO_NCR_SCANNER_TONE", "DIO_SCANNER_NOT_ON_FILE", "DIO_SCANNER_DIO_NOF", "NCRDIO_SCAN_RESET", "NCRDIO_SCAN_STATUS", "NCRDIO_SCAN_DIRECT","RETRIEVE_CRADLE_CONTACT_STATE_OF_HEALTH","RTA_SUPPORTED_GET","RTA_REGISTER","RTA_UNREGISTER","RTA_ALERT_STATUS_GET","RTA_ALERT_STATUS_SET","RTA_SUSPEND","RTA_STATE","LOAD_CONFIGURATION","UPD_FW_PLUGIN", "UPD_FW_DAT"};
-        String[] inXml = new String[]{"", attribGetAllInXml, attribGetInXml, attribGetInXml, attribSetInXml, attribSetInXml, "", "1001", "", "", "", "", attribGetNcrDirAccessInXml,retriveCradleContactState,rtaSupportedGetInXml,rtaRegisterInXml,rtaUnregisterInXml,rtaAlertStatusGetInXml,rtaAlertStatusSetInXml,rtaSuspendInXml,rtaStateInXml,configurationPushInXml, firmwarePushInXml, firmwarePushInXml};
-        int[] opCode = new int[]{DirectIOCommand.GET_SCANNERS, DirectIOCommand.RSM_ATTR_GETALL, DirectIOCommand.RSM_ATTR_GET, DirectIOCommand.RSM_ATTR_GETNEXT, DirectIOCommand.RSM_ATTR_SET, DirectIOCommand.RSM_ATTR_STORE, DirectIOCommand.DIO_NCR_SCANNER_NOF, DirectIOCommand.DIO_NCR_SCAN_TONE, DirectIOCommand.DIO_SCANNER_NOT_ON_FILE, DirectIOCommand.DIO_SCANNER_DIO_NOF, DirectIOCommand.NCRDIO_SCAN_RESET, DirectIOCommand.NCRDIO_SCAN_STATUS, DirectIOCommand.NCRDIO_SCAN_DIRECT,DirectIOCommand.RETRIEVE_CRADLE_CONTACT_STATE_OF_HEALTH,DirectIOCommand.CMD_RTA_SUPPORTED_GET,DirectIOCommand.CMD_RTA_REGISTER,DirectIOCommand.CMD_RTA_UNREGISTER,DirectIOCommand.CMD_RTA_ALERT_STATUS_GET,DirectIOCommand.CMD_RTA_ALERT_STATUS_SET,DirectIOCommand.CMD_RTA_SUSPEND,DirectIOCommand.CMD_RTA_STATE, DirectIOCommand.CMD_LOAD_CONFIGURATION, DirectIOCommand.CMD_DEVICE_UPDATE_FIRMWARE_FROM_PLUGIN, DirectIOCommand.CMD_DEVICE_UPDATE_FIRMWARE_DAT};
+        String[] command = new String[]{"DIO_GET_SCANNERS", "DIO_RSM_ATTR_GETALL", "DIO_RSM_ATTR_GET", "DIO_RSM_ATTR_GETNEXT", "DIO_RSM_ATTR_SET", "DIO_RSM_ATTR_STORE", "NCR_DIO_SCANNER_NOT_ON_FILE", "NCR_DIO_SCANNER_TONE", "DIO_SCANNER_NOT_ON_FILE", "DIO_SCANNER_NOF", "NCR_DIO_SCANNER_RESET", "NCR_DIO_SCANNER_STATUS", "NCR_DIO_SCANNER_DIRECT","DIO_GET_CONTACT_HEALTH_STATUS","DIO_RTA_GET_SUPPORTED","DIO_RTA_UNREGISTER","DIO_RTA_GET_EVENT_STATUS","DIO_RTA_SET_EVENT_STATUS","DIO_RTA_SUSPEND","DIO_RTA_GETSTATE","DIO_SCANNER_LOAD_CONFIG","DIO_SCANNER_UPDATE_FW_PLUGIN", "DIO_SCANNER_UPDATE_FW_DAT"};
+        String[] inXml = new String[]{"", attribGetAllInXml, attribGetInXml, attribGetInXml, attribSetInXml, attribSetInXml, "", "1001", "", "", "", "", attribGetNcrDirAccessInXml,retriveCradleContactState,rtaSupportedGetInXml,rtaUnregisterInXml,rtaAlertStatusGetInXml,rtaAlertStatusSetInXml,rtaSuspendInXml,rtaStateInXml,configurationPushInXml, firmwarePushInXml, firmwarePushInXml};
+        int[] opCode = new int[]{DirectIOCommand.DIO_GET_SCANNERS, DirectIOCommand.DIO_RSM_ATTR_GETALL, DirectIOCommand.DIO_RSM_ATTR_GET, DirectIOCommand.DIO_RSM_ATTR_GETNEXT, DirectIOCommand.DIO_RSM_ATTR_SET, DirectIOCommand.DIO_RSM_ATTR_STORE, DirectIOCommand.NCR_DIO_SCANNER_NOT_ON_FILE, DirectIOCommand.NCR_DIO_SCANNER_TONE, DirectIOCommand.DIO_SCANNER_NOT_ON_FILE, DirectIOCommand.DIO_SCANNER_NOF, DirectIOCommand.NCR_DIO_SCANNER_RESET, DirectIOCommand.NCR_DIO_SCANNER_STATUS, DirectIOCommand.NCR_DIO_SCANNER_DIRECT,DirectIOCommand.DIO_GET_CONTACT_HEALTH_STATUS,DirectIOCommand.DIO_RTA_GET_SUPPORTED,DirectIOCommand.DIO_RTA_UNREGISTER,DirectIOCommand.DIO_RTA_GET_EVENT_STATUS,DirectIOCommand.DIO_RTA_SET_EVENT_STATUS,DirectIOCommand.DIO_RTA_SUSPEND,DirectIOCommand.DIO_RTA_GETSTATE, DirectIOCommand.DIO_SCANNER_LOAD_CONFIG, DirectIOCommand.DIO_SCANNER_UPDATE_FW_PLUGIN, DirectIOCommand.DIO_SCANNER_UPDATE_FW_DAT};
 
         for (int i = 0; i < command.length; i++) {
             DirectIOBinding data = new DirectIOBinding(command[i], inXml[i], opCode[i]);
@@ -288,9 +266,9 @@ public class DeviceCategorySelection {
 
         List<DirectIOBinding> cmd = new ArrayList<>();
 
-        String[] command = new String[]{"GET_SCANNERS", "RSM_ATTR_GETALL", "RSM_ATTR_GET", "RSM_ATTR_GETNEXT", "RSM_ATTR_SET", "RSM_ATTR_STORE","NCR_DIO_SCAL_LIVE_WEIGHT","NCRDIO_SCAL_STATUS", "NCRDIO_SCAL_DIRECT", "RTA_SUPPORTED_GET","RTA_REGISTER","RTA_UNREGISTER","RTA_ALERT_STATUS_GET","RTA_ALERT_STATUS_SET","RTA_SUSPEND","RTA_STATE", "LOAD_CONFIGURATION"};
-        String[] inXml = new String[]{"", attribGetAllInXml, attribGetInXml, attribGetInXml, attribSetInXml, attribSetInXml,"","", attribGetNcrDirAccessInXml, rtaSupportedGetInXml, rtaRegisterInXml, rtaUnregisterInXml, rtaAlertStatusGetInXml, rtaAlertStatusSetInXml, rtaSuspendInXml, rtaStateInXml, configurationPushInXml};
-        int[] opCode = new int[]{DirectIOCommand.GET_SCANNERS, DirectIOCommand.RSM_ATTR_GETALL, DirectIOCommand.RSM_ATTR_GET, DirectIOCommand.RSM_ATTR_GETNEXT, DirectIOCommand.RSM_ATTR_SET, DirectIOCommand.RSM_ATTR_STORE, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCAL_LIVE_WEIGHT, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCRDIO_SCAL_STATUS, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCRDIO_SCAL_DIRECT, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_SUPPORTED_GET, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_REGISTER, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_UNREGISTER, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_ALERT_STATUS_GET, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_ALERT_STATUS_SET, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_SUSPEND, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_RTA_STATE, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.CMD_LOAD_CONFIGURATION};
+        String[] command = new String[]{"DIO_GET_SCANNERS", "DIO_RSM_ATTR_GETALL", "DIO_RSM_ATTR_GET", "DIO_RSM_ATTR_GETNEXT", "DIO_RSM_ATTR_SET", "DIO_RSM_ATTR_STORE","NCR_DIO_SCALE_LIVE_WEIGHT","NCR_DIO_SCALE_STATUS", "NCR_DIO_SCALE_DIRECT", "DIO_RTA_GET_SUPPORTED","DIO_RTA_UNREGISTER","DIO_RTA_GET_EVENT_STATUS","DIO_RTA_SET_EVENT_STATUS","DIO_RTA_SUSPEND","DIO_RTA_GETSTATE", "DIO_SCANNER_LOAD_CONFIG"};
+        String[] inXml = new String[]{"", attribGetAllInXml, attribGetInXml, attribGetInXml, attribSetInXml, attribSetInXml,"","", attribGetNcrDirAccessInXml, rtaSupportedGetInXml, rtaUnregisterInXml, rtaAlertStatusGetInXml, rtaAlertStatusSetInXml, rtaSuspendInXml, rtaStateInXml, configurationPushInXml};
+        int[] opCode = new int[]{DirectIOCommand.DIO_GET_SCANNERS, DirectIOCommand.DIO_RSM_ATTR_GETALL, DirectIOCommand.DIO_RSM_ATTR_GET, DirectIOCommand.DIO_RSM_ATTR_GETNEXT, DirectIOCommand.DIO_RSM_ATTR_SET, DirectIOCommand.DIO_RSM_ATTR_STORE, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCALE_LIVE_WEIGHT, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCALE_STATUS, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCALE_DIRECT, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_GET_SUPPORTED, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_UNREGISTER, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_GET_EVENT_STATUS, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_SET_EVENT_STATUS, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_SUSPEND, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_RTA_GETSTATE, com.zebra.jpos.serviceonscale.directio.DirectIOCommand.DIO_SCANNER_LOAD_CONFIG};
 
         for (int i = 0; i < command.length; i++) {
             DirectIOBinding data = new DirectIOBinding(command[i], inXml[i], opCode[i]);

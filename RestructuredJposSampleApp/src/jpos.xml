@@ -11,7 +11,6 @@
         <!--Scanner type, default=0, valid values are: 1- ALL Scanners-->
         <prop name="ScannerType" value="1"/>
         <prop name="ClearQueueOnRelease" value="0"/>
-
     </JposEntry>
     
     <JposEntry logicalName="ZebraAllScanners">
@@ -32,6 +31,12 @@
         <prop name="ResetTimeout" type="String" value="30000"/>
         <prop name="ClearQueueOnRelease" value="0"/>
         <prop name="BeepOnVDIEvent" value="0"/>
+        <prop name="ScannerHotSwap" value="0"/>
+        <!-- 0 (Default): Do not throw exceptions for missing scanners on device enable; 1: Throw exceptions for missing scanners on device enable -->
+        <prop name="ReportMissingScannersOnEnable" value="0"/>
+        <!-- 0 (Default): Disable Zebra-specific symbologies; 1: Enable Zebra-specific symbologies; -->
+        <!-- Examples of Zebra-specific custom symbologies: "ZEBRA_RFID_RAW" value="601", "ZEBRA_RFID_URI" value="602" -->
+        <prop name="EnableZebraCustomSymbologies" value="0"/>
     </JposEntry>
     
     <!--Scanner type, default="ALL", valid values : "SNAPI", "SSI", "USBIBMHID", "NIXMODB", "USBIBMTT", "SSI_BT", "USBOPOS, "VDI" -->

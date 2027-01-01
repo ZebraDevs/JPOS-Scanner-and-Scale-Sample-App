@@ -1,5 +1,6 @@
 package JposTest.src;
 
+import com.zebra.jpos.service.scanner.ZebraCustomScanDataType;
 import jpos.ScannerConst;
 
 
@@ -175,7 +176,7 @@ public class BarcodeType {
                 val="US Postnet";
                 break;
 
-	    case ScannerConst.SCAN_SDT_Code49:
+	        case ScannerConst.SCAN_SDT_Code49:
                 val="Code 49";
                 break;             
 
@@ -185,6 +186,14 @@ public class BarcodeType {
 
             case ScannerConst.SCAN_SDT_OTHER:
                 val = "Other";
+                break;
+
+            default:
+                // Not a UPOS 1.14 ScanDataType, so check whether it is a configured Zebra custom symbology.
+                String customName = ZebraCustomScanDataType.getZebraCustomSymbologyName(code);
+                if (customName != null) {
+                    val = customName;
+                }
                 break;
         }
         return val;

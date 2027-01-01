@@ -1,7 +1,9 @@
 package JposTest.src;
 
+import com.zebra.jpos.service.scale.ScaleService12Impl;
 import com.zebra.jpos.serviceonscale.directio.DirectIOStatus;
 import com.zebra.jpos.serviceonscanner.directio.DirectIOCommand;
+import com.zebra.jpos.serviceonscanner.utility.BarcodeUtility;
 import java.awt.Font;
 import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
@@ -62,7 +64,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private boolean deviceEnabled = false;
     private boolean dataEventEnabled = false;
     private boolean autoDisable = false;
-    public static boolean autoDeviceEnable = false;
     private boolean freezeEventsEnabled = false;
     private int healthCheckType = -1;
     public static String healthCheckText;
@@ -71,6 +72,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private String[] errorStatus = new String[2];
     private String[] setPropertyStatus = new String[2];
     private int powerNotifyEnabled = -1;
+    private String claimTimeoutText;
+    private boolean keyReleased = true;
 
     private int opCode;
     private StringBuffer deviceParams;                          //InOutXml 
@@ -103,12 +106,15 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private String scalePropertyValue;
     private int scaleRWTimeout;
     private int statusNotifyEnabled;
+    private boolean sclAutoDeviceEnable = false;
+    private boolean scnAutoDeviceEnable = false;
     private float weightAM;
     private String[] weightInAsyncM = new String[2];	
     public final String JPOS_XML_SCANNER_MODEL = "ScannerModel";
     public final String JPOS_XML_SCANNER_SERIAL = "SerialNumber";
     public HashMap<String , String[]> scannerDeviceInfoList = new HashMap<>();
     private String logicalDeviceInfo;
+    private String DEFAULT_CLAIM_TIMEOUT = "1000";
     
     //service object status
     public static boolean fastModeScannerC = false;
@@ -118,7 +124,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     public static boolean decodeDataEnableC = true;
     public static boolean freezeEventsC = true;
     public static boolean autoDisableC = true;
-    public static boolean asyncModeC = true;
+    public static boolean asyncModeC = false;
     public static boolean directIOC = true;
     public static boolean statusNotifyC = true;
     public static boolean powerNotifyC = true;
@@ -143,6 +149,16 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     
     //set properties
     private boolean setValue;
+    
+    //scale weight status
+    static final int READ_WEIGHT_SCALE_NOT_ENABLE = 0;
+    static final int READ_WEIGHT_SCALE_NOT_READY = 1;
+    static final int READ_WEIGHT_STABLE_WEIGHT_OVER_LIMIT = 2;
+    static final int READ_WEIGHT_STABLE_WEIGHT_UNDER_ZERO = 3;
+    static final int READ_WEIGHT_NON_STABLE_WEIGHT = 4;
+    static final int READ_WEIGHT_STABLE_ZERO_WEIGHT = 5;
+    static final int READ_WEIGHT_STABLE_NON_ZERO_WEIGHT = 6;
+    static final int RSM_SCALE_READ_WEIGHT_INVALID = -1;
 
     Runnable doUpdateGUI;
     Runnable doUpdateScaleUI;
@@ -188,6 +204,15 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             }
             initComponents();
             addRadioButtonKeyListeners();
+
+            Label_Sample_App_Title.setText("JPOS Sample Application (" + System.getProperty("sun.arch.data.model", "") + "bit)");
+
+            if (isWindows(os)) {
+                Label_JPOS_Version.setText(JposSampleApp.class.getPackage().getImplementationVersion() != null
+                        ? "v" + JposSampleApp.class.getPackage().getImplementationVersion()
+                        : "");
+            }
+
             /**
              * hide power notification components in scale pane since power
              * notification feature is not implemented in scale
@@ -297,16 +322,32 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                     }
                 });
                 scale.addErrorListener(new ErrorListener() {
-                    SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("dd-MM-yy: HH:mm:ss");
-                    Date today = new Date();
-                    String date = DATE_FORMAT.format(today);
 
                     @Override
                     public void errorOccurred(ErrorEvent ee) {
                         try {
+                            String date = new SimpleDateFormat("dd-MM-yy: HH:mm:ss").format(new Date());
                             DeviceTypeBinder deviceTypeBinder = (DeviceTypeBinder) new ScaleDeviceTypeBinder(JposSampleApp.scale);;
-                            txtLogView.setText(txtLogView.getText() + "\n" + date + " : " + deviceTypeBinder.getDevice() + "      :" + "Error Event - ErrorCode: " + ee.getErrorCode() + " ExtErrorCode: " + ee.getErrorCodeExtended() + " ErrorLocus: " + ee.getErrorLocus() +" ErrorResponse: " + ee.getErrorResponse());
-                            SwingUtilities.invokeLater(doUpdateScaleUIAfterErrorEvent); //update scale UI afetr each error event
+                            StringBuilder logMessage = new StringBuilder();
+                            logMessage.append(txtLogView.getText())
+                                    .append("\n")
+                                    .append(date)
+                                    .append(" : ")
+                                    .append(deviceTypeBinder.getDevice())
+                                    .append("      :")
+                                    .append(logicalName)
+                                    .append(" Exception: ")
+                                    .append(getScaleWeightStatus(ScaleService12Impl.getAsyncScaleErrors()))
+                                    .append(", Error Event - ErrorCode: ")
+                                    .append(ee.getErrorCode())
+                                    .append(" ExtErrorCode: ")
+                                    .append(ee.getErrorCodeExtended())
+                                    .append(" ErrorLocus: ")
+                                    .append(ee.getErrorLocus())
+                                    .append(" ErrorResponse: ")
+                                    .append(ee.getErrorResponse());
+                            txtLogView.setText(logMessage.toString());
+                            SwingUtilities.invokeLater(doUpdateScaleUIAfterErrorEvent); //update scale UI after each error event
                         } catch (Exception e) {
                             txtLogView.setText("InvokeLater exception." + e);
                             Logger
@@ -342,6 +383,12 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
 
                         String directIOEventText = "";
                         switch (de.getEventNumber()) {
+                            case STATUS_ATTACH:
+                                directIOEventText = " attached";
+                                break;
+                            case STATUS_DETACH:
+                                directIOEventText = " detached";
+                                break;
                             case CONFIG_LOAD_START:
                                 directIOEventText = " start";
                                 break;
@@ -352,7 +399,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                                 directIOEventText = " end";
                                 break;    
                         }
-                        txtLogView.setText(txtLogView.getText() + "\n" + date + " : " + deviceTypeBinder.getDevice() + "      :" + "DirectIO Event scanner/s " + directIOEventText + "; JSON : " + ((String) de.getObject()));
+                        txtLogView.setText(txtLogView.getText() + "\n" + date + " : " + deviceTypeBinder.getDevice() + "      :" + "DirectIO Event scale/s " + directIOEventText + "; JSON : " + ((String) de.getObject()));
                         txtLogView.setCaretPosition(txtLogView.getDocument().getLength());
                     }
                 });
@@ -406,7 +453,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private boolean isWindows(String os) {
         return (os.contains("win"));
     }
-
+    
     private void updateScannerStatusAndUI(){
         
         scannersList.get(JposSampleApp.scannerTabName).addDataListener(this);
@@ -526,8 +573,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         jScrollPane11 = new javax.swing.JScrollPane();
         jPanel2 = new javax.swing.JPanel();
         jPanel1 = new javax.swing.JPanel();
-        jLabel1 = new javax.swing.JLabel();
-        jLabel3 = new javax.swing.JLabel();
+        Label_Sample_App_Title = new javax.swing.JLabel();
+        Label_JPOS_Version = new javax.swing.JLabel();
         jTabbedPane = new javax.swing.JTabbedPane();
         scannerPanel = new javax.swing.JPanel();
         scnPanelDataEvent = new javax.swing.JPanel();
@@ -671,12 +718,12 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         jPanel2.setBackground(new java.awt.Color(204, 204, 204));
         jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder(""));
 
-        jLabel1.setFont(new java.awt.Font("Tahoma", 0, 24)); // NOI18N
-        jLabel1.setText("JPOS Sample Application");
+        Label_Sample_App_Title.setFont(new java.awt.Font("Tahoma", 0, 24)); // NOI18N
+        Label_Sample_App_Title.setText("JPOS Sample Application");
 
-        jLabel3.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
-        jLabel3.setText("v1.0");
-        jLabel3.setToolTipText("");
+        Label_JPOS_Version.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
+        Label_JPOS_Version.setText("v1.0");
+        Label_JPOS_Version.setToolTipText("");
 
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
@@ -684,9 +731,9 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel1Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jLabel1)
+                .addComponent(Label_Sample_App_Title)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jLabel3)
+                .addComponent(Label_JPOS_Version)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel1Layout.setVerticalGroup(
@@ -694,8 +741,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             .addGroup(jPanel1Layout.createSequentialGroup()
                 .addGap(2, 2, 2)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(jLabel3, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addComponent(Label_Sample_App_Title, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(Label_JPOS_Version, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                 .addContainerGap())
         );
 
@@ -987,6 +1034,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         lblScnCheckHealthText.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
         lblScnCheckHealthText.setText("HealthCheck Text  ");
 
+        txtScnHealthCheckText.setEditable(false);
         txtScnHealthCheckText.setPreferredSize(new java.awt.Dimension(100, 30));
         txtScnHealthCheckText.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1065,6 +1113,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             }
         });
 
+        txtScnStatOutput.setEditable(false);
         txtScnStatOutput.setColumns(4);
         txtScnStatOutput.setFont(new java.awt.Font("Monospaced", 0, 12)); // NOI18N
         txtScnStatOutput.setLineWrap(true);
@@ -1140,7 +1189,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         });
 
         btnScnClear.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
-        btnScnClear.setText("Clear");
+        btnScnClear.setText("Clear OutXml");
         btnScnClear.setPreferredSize(new java.awt.Dimension(100, 30));
         btnScnClear.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1175,7 +1224,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         jScrollPane4.setViewportView(txtScnInxml);
 
         btnScnCopy.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
-        btnScnCopy.setText("Copy");
+        btnScnCopy.setText("Copy OutXml");
         btnScnCopy.setPreferredSize(new java.awt.Dimension(100, 30));
         btnScnCopy.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1194,28 +1243,33 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 .addGap(10, 10, 10)
                 .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
-                        .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
-                            .addGroup(javax.swing.GroupLayout.Alignment.LEADING, scnPanelDirectIOLayout.createSequentialGroup()
+                        .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
                                 .addComponent(lblScnCommand)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addComponent(cmbScnCommand, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                            .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                .addComponent(cmbScnCommand, javax.swing.GroupLayout.PREFERRED_SIZE, 246, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
                                 .addComponent(lblScnInXml)
-                                .addComponent(jScrollPane4, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                        .addGap(10, 10, 10)
-                        .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(lblScnOutXml)
-                            .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                .addComponent(btnScnExecute, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 182, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addComponent(jScrollPane2, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                                .addGap(193, 193, 193)
+                                .addComponent(lblScnOutXml)))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(btnScnExecute, javax.swing.GroupLayout.DEFAULT_SIZE, 146, Short.MAX_VALUE))
                     .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
-                        .addComponent(lblScnStatus)
+                        .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jScrollPane4, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
+                                .addComponent(lblScnStatus)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(txtScnStatus, javax.swing.GroupLayout.PREFERRED_SIZE, 81, javax.swing.GroupLayout.PREFERRED_SIZE)))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(txtScnStatus, javax.swing.GroupLayout.PREFERRED_SIZE, 81, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(btnScnCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 87, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(btnScnClear, javax.swing.GroupLayout.PREFERRED_SIZE, 87, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
+                                .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(0, 0, Short.MAX_VALUE))
+                            .addGroup(scnPanelDirectIOLayout.createSequentialGroup()
+                                .addComponent(btnScnCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 109, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                                .addComponent(btnScnClear, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))))
                 .addGap(10, 10, 10))
         );
         scnPanelDirectIOLayout.setVerticalGroup(
@@ -1227,7 +1281,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                     .addComponent(lblScnCommand)
                     .addComponent(btnScnExecute, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(6, 6, 6)
-                .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                .addGroup(scnPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(lblScnInXml)
                     .addComponent(lblScnOutXml))
                 .addGap(0, 0, 0)
@@ -1578,6 +1632,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         sclPanelLiveWeight.setBorder(javax.swing.BorderFactory.createTitledBorder(javax.swing.BorderFactory.createTitledBorder(""), "Live Weight ", javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 12))); // NOI18N
         sclPanelLiveWeight.setPreferredSize(new java.awt.Dimension(481, 73));
 
+        txtSclLiveWeight.setEditable(false);
         txtSclLiveWeight.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
         txtSclLiveWeight.setPreferredSize(new java.awt.Dimension(100, 28));
 
@@ -1651,6 +1706,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             }
         });
 
+        txtSclCheckHealthText.setEditable(false);
         txtSclCheckHealthText.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
         txtSclCheckHealthText.setPreferredSize(new java.awt.Dimension(100, 30));
 
@@ -1767,7 +1823,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         txtSclStatus.setPreferredSize(new java.awt.Dimension(100, 30));
 
         btnSclClear.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
-        btnSclClear.setText("Clear");
+        btnSclClear.setText("Clear OutXml");
         btnSclClear.setPreferredSize(new java.awt.Dimension(100, 30));
         btnSclClear.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1776,7 +1832,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         });
 
         btnSclCopy.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
-        btnSclCopy.setText("Copy");
+        btnSclCopy.setText("Copy OutXml");
         btnSclCopy.setPreferredSize(new java.awt.Dimension(100, 30));
         btnSclCopy.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1795,33 +1851,27 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                         .addComponent(lblSclStatus)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(txtSclStatus, javax.swing.GroupLayout.PREFERRED_SIZE, 81, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, sclPanelDirectIOLayout.createSequentialGroup()
-                            .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                .addComponent(lblSclInXml)
-                                .addComponent(lblSclCommand))
-                            .addGap(4, 4, 4)
-                            .addComponent(cmbSclCommand, javax.swing.GroupLayout.PREFERRED_SIZE, 163, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addComponent(jScrollPane8, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
-                        .addGap(10, 10, 10)
                         .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jScrollPane8, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(lblSclInXml))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jScrollPane9, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
                             .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
                                 .addComponent(lblSclOutXml)
-                                .addGap(187, 187, 187))
-                            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, sclPanelDirectIOLayout.createSequentialGroup()
-                                .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(jScrollPane9, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 225, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, sclPanelDirectIOLayout.createSequentialGroup()
-                                        .addComponent(btnSclCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 87, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                        .addComponent(btnSclClear, javax.swing.GroupLayout.PREFERRED_SIZE, 87, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                                .addGap(10, 10, 10))))
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, sclPanelDirectIOLayout.createSequentialGroup()
+                                .addGap(0, 0, Short.MAX_VALUE))
+                            .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
+                                .addComponent(btnSclCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 108, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(18, 18, 18)
+                                .addComponent(btnSclClear, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))))
+                    .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
+                        .addComponent(lblSclCommand)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(btnSclExecute, javax.swing.GroupLayout.PREFERRED_SIZE, 182, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(10, 10, 10))))
+                        .addComponent(cmbSclCommand, javax.swing.GroupLayout.PREFERRED_SIZE, 246, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(btnSclExecute, javax.swing.GroupLayout.PREFERRED_SIZE, 142, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addGap(30, 30, 30))
         );
         sclPanelDirectIOLayout.setVerticalGroup(
             sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1831,12 +1881,12 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                     .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
                         .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(cmbSclCommand, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(lblSclCommand))
+                            .addComponent(lblSclCommand)
+                            .addComponent(btnSclExecute, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addGap(6, 6, 6)
                         .addComponent(lblSclInXml))
                     .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
-                        .addComponent(btnSclExecute, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(6, 6, 6)
+                        .addGap(34, 34, 34)
                         .addComponent(lblSclOutXml)))
                 .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(sclPanelDirectIOLayout.createSequentialGroup()
@@ -1849,8 +1899,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                         .addComponent(jScrollPane9, javax.swing.GroupLayout.PREFERRED_SIZE, 179, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addGroup(sclPanelDirectIOLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(btnSclClear, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(btnSclCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                            .addComponent(btnSclCopy, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(btnSclClear, javax.swing.GroupLayout.PREFERRED_SIZE, 28, javax.swing.GroupLayout.PREFERRED_SIZE))))
                 .addGap(6, 6, 6))
         );
 
@@ -1875,6 +1925,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             }
         });
 
+        txtSclStatOutput.setEditable(false);
         txtSclStatOutput.setColumns(4);
         txtSclStatOutput.setFont(new java.awt.Font("Monospaced", 0, 12)); // NOI18N
         txtSclStatOutput.setRows(5);
@@ -2052,6 +2103,14 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 txtClaimTimeoutActionPerformed(evt);
             }
         });
+        txtClaimTimeout.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyPressed(java.awt.event.KeyEvent evt) {
+                txtClaimTimeoutKeyPressed(evt);
+            }
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                txtClaimTimeoutKeyReleased(evt);
+            }
+        });
 
         btnClaim.setBackground(javax.swing.UIManager.getDefaults().getColor("Button.light"));
         btnClaim.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
@@ -2107,6 +2166,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         lblDeviceInfo.setFont(new java.awt.Font("Tahoma", 0, 12)); // NOI18N
         lblDeviceInfo.setText("Device Information :");
 
+        txtDeviceInfo.setEditable(false);
         txtDeviceInfo.setColumns(20);
         txtDeviceInfo.setFont(new java.awt.Font("Monospaced", 0, 12)); // NOI18N
         txtDeviceInfo.setLineWrap(true);
@@ -2114,6 +2174,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         txtDeviceInfo.setWrapStyleWord(true);
         jScrollPane5.setViewportView(txtDeviceInfo);
 
+        txtLogicalInfo.setEditable(false);
         txtLogicalInfo.setColumns(20);
         txtLogicalInfo.setRows(5);
         txtScannerInfoScroll.setViewportView(txtLogicalInfo);
@@ -2179,6 +2240,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
 
         jScrollPane7.setAutoscrolls(true);
 
+        txtLogView.setEditable(false);
         txtLogView.setColumns(20);
         txtLogView.setFont(new java.awt.Font("Monospaced", 0, 12)); // NOI18N
         txtLogView.setRows(5);
@@ -2286,10 +2348,14 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 if (status[1] == null) {
                     info = intermediateLayer.getDeviceInfo(deviceTypeBinder);
                     if(isScannerAvailable){
+                        txtClaimTimeout.setText(DEFAULT_CLAIM_TIMEOUT);
                         openedScanners.add(scannerTabName);
                         logicalDeviceInfo = intermediateLayer.getLogicalDeviceInfo(scannerDeviceInfoList, logicalName);
                     } 
-                    else if (isScaleAvailable) logicalDeviceInfo = "No Device Model or \nDevice Serial available \nfor Scale";
+                    else if (isScaleAvailable){
+                        txtClaimTimeout.setText(DEFAULT_CLAIM_TIMEOUT);
+                        logicalDeviceInfo = "No Device Model or \nDevice Serial available \nfor Scale";
+                    }
                 }
                 txtDeviceInfo.setText(info);
                 txtLogicalInfo.setText(logicalDeviceInfo);
@@ -2302,6 +2368,9 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 break;
             case "close":
                 status = intermediateLayer.closeAction(deviceTypeBinder);
+                if ((status[1] == null) && isScannerAvailable) {
+                        openedScanners.remove(scannerTabName);
+                }
                 break;
             case "enableDevice":
                 status = intermediateLayer.deviceEnableAction(deviceTypeBinder, deviceEnabled);
@@ -2322,29 +2391,33 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 status = intermediateLayer.checkHealthTextAction(deviceTypeBinder);
                 break;
             case "directInputOutput":
-                if (opCode == DirectIOCommand.NCRDIO_SCAN_DIRECT || opCode == DirectIOCommand.DIO_NCR_SCANNER_NOF
-                        || opCode == com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCRDIO_SCAL_DIRECT) {
-                    status = intermediateLayer.ncrDirectIOAction(deviceTypeBinder, opCode, statusScanner, deviceParams);
-                } else if (opCode == DirectIOCommand.DIO_NCR_SCAN_TONE) {
+                if (opCode == DirectIOCommand.NCR_DIO_SCANNER_DIRECT || opCode == com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCALE_DIRECT) {
+                    status = intermediateLayer.ncrDirectIOAction(deviceTypeBinder, opCode, statusScanner, deviceParams, true);
+                } else if (opCode == DirectIOCommand.NCR_DIO_SCANNER_NOT_ON_FILE) {
+                    status = intermediateLayer.ncrDirectIOAction(deviceTypeBinder, opCode, statusScanner, deviceParams, false);
+                } else if (opCode == DirectIOCommand.NCR_DIO_SCANNER_TONE) {
                     try {
                         // Get the NCR tone type from the UI
                         statusScanner[0] = Integer.parseInt(txtScnInxml.getText());
-                        status = intermediateLayer.ncrDirectIOAction(deviceTypeBinder, opCode, statusScanner, deviceParams);
-                        statusScanner[0] = DirectIOStatus.STATUS_SUCCESS;
+                        status = intermediateLayer.ncrDirectIOAction(deviceTypeBinder, opCode, statusScanner, deviceParams, false);
                     } catch (Exception e) {
                         statusScanner[0] = -1;
                         status[0] = "Invalid NCR Tone Type";
                         status[1] = intermediateLayer.exceptionDialog(new JposException(0), "Invalid NCR Tone Type ");
+                        
+                        if (deviceParams != null) {
+                            deviceParams.setLength(0);
+                        }
                     }
-                } else if (opCode == com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCAL_LIVE_WEIGHT) {
+                } else if (opCode == com.zebra.jpos.serviceonscale.directio.DirectIOCommand.NCR_DIO_SCALE_LIVE_WEIGHT) {
 
                     status = intermediateLayer.ncrDirectIOLiveWeightAction(deviceTypeBinder, opCode, statusScanner, deviceParams);
                     // Set the weight value to deviceParams. Weight value comes in the statusScanner[0]. deviceParams is used to show the result in the UI
                     deviceParams.append(statusScanner[0]);
 
-                    if (status[0].equals("Direct IO Successful")) // Set the statusScanner[0] to success
+                    if (status[1] == null)
                     {
-                        statusScanner[0] = DirectIOStatus.STATUS_SUCCESS;
+                        statusScanner[0] = DirectIOStatus.STATUS_SUCCESS; // Set the statusScanner[0] to success
                     } else {
                         statusScanner[0] = -1;
                     }
@@ -2455,50 +2528,13 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     }
 
     private void btnCloseActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnCloseActionPerformed
-        if(isScannerAvailable){
-            chkScnDeviceEnable.setSelected(false);
-            if(!chkScnDeviceEnable.isEnabled()) chkScnDeviceEnable.setEnabled(true);
-            chkScnDataEventEnable.setSelected(false);
-            chkScnDecodeData.setSelected(false);
-            chkScnAutoDataEventEnable.setSelected(false);
-            chkScnAutoDeviceEnable.setSelected(false);
-            chkScnFreezeEvents.setSelected(false);
-            chkScnAutoDisable.setSelected(false);
-            chkScnPowerNotify.setSelected(false);
-            txtScnOutXml.setText("");
-            txtScnHealthCheckText.setText("");
-            txtScanDataLabel.setText("");               
-            txtScanData.setText("");      
-            txtScanDataType.setText("");        
-            txtScnPowerState.setText("");
-            txtScnPropertyValue.setText("");
-            txtScnStatOutput.setText("");
-            autoDataEventEnableScanner = false;
-        }
-        else if(isScaleAvailable){
-            asyncModeEnabled = false;
-            asyncModeC = false;
-            chkSclDeviceEnable.setSelected(false);
-            if(!chkSclDeviceEnable.isEnabled()) chkSclDeviceEnable.setEnabled(true);
-            chkSclDataEventEnable.setSelected(false);
-            chkSclAsyncMode.setSelected(false);
-            chkSclAutoDeviceEnable.setSelected(false);
-            chkSclAutoDisable.setSelected(false);
-            chkSclEnableLiveWeight.setSelected(false);
-            chkSclFreezeEvents.setSelected(false);
-            if(!chkSclEnableLiveWeight.isEnabled()) chkSclEnableLiveWeight.setEnabled(true);
-            chkSclAutoDataEventEnable.setSelected(false);
-            txtSclDisplayWeight.setText("");
-            txtSclLiveWeight.setText("");
-            txtSclOutXml.setText("");
-            txtSclCheckHealthText.setText("");
-            txtSclPropertyValue.setText("");
-            txtSclStatOutput.setText("");
-            autoDataEventEnableScale = false;
-            chkSclPowerNotify.setSelected(false);
-        }     
         selectedIndex = 0;
+        scnAutoDeviceEnable = false;
+        sclAutoDeviceEnable = false;
+        chkScnAutoDeviceEnable.setSelected(false);
+        chkSclAutoDeviceEnable.setSelected(false);
         commonMethods("close");
+        clearUIFields();
     }//GEN-LAST:event_btnCloseActionPerformed
     
      /**
@@ -2512,13 +2548,37 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
       if(openedScanners.contains(tabName)){
         try {
             deviceTypeBinder.setClose();
+            openedScanners.remove(tabName);
         } catch (JposException ex) {
             Logger.getLogger(JposSampleApp.class.getName()).log(Level.SEVERE, null, ex);
         }
-        openedScanners.remove(tabName);
       }
     }
     
+     /**
+     * Closes all opened scanner instances before application shutdown.
+     */
+    public static void closeAllScanners() {
+        ArrayList<String> scannerTabs = new ArrayList<>(openedScanners);
+        for (String tabName : scannerTabs) {
+            closeScanner(tabName);
+        }
+    }
+
+    /**
+     * Closes the shared scale control when its tab is closed forcefully from the tab close icon.
+     */
+    public static void closeScale(){
+      DeviceTypeBinder deviceTypeBinder = (DeviceTypeBinder) new ScaleDeviceTypeBinder(scale);
+      try {
+        if(scale.getState() != JposConst.JPOS_S_CLOSED){
+            deviceTypeBinder.setClose();
+        }
+      } catch (JposException ex) {
+          Logger.getLogger(JposSampleApp.class.getName()).log(Level.SEVERE, null, ex);
+      }
+    }
+
     private void btnClaimActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnClaimActionPerformed
 
         try {
@@ -2539,6 +2599,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
           chkSclAutoDeviceEnable.setSelected(false);
           if(!chkSclEnableLiveWeight.isEnabled()) chkSclEnableLiveWeight.setEnabled(true);
           if(isScaleAvailable) txtSclLiveWeight.setText("");
+          scnAutoDeviceEnable = false;
+          sclAutoDeviceEnable = false;
           commonMethods("release");
     }//GEN-LAST:event_btnReleaseActionPerformed
 
@@ -2557,13 +2619,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         if (chkSclEnableLiveWeight.isSelected()) {
             statusNotifyEnabled = SCAL_SN_ENABLED;
             scaleMethods("statusNotify");
-
-            if (autoDeviceEnable && !deviceEnabled) {
-                deviceEnabled = true;
-                commonMethods("enableDevice");
-                chkSclDeviceEnable.setSelected(true);
-                chkSclEnableLiveWeight.setEnabled(false);
-            }
+            
         } else {
             statusNotifyEnabled = SCAL_SN_DISABLED;
             scaleMethods("statusNotify");
@@ -2600,14 +2656,17 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         try {
             scaleRWTimeout = Integer.valueOf(txtSclRWTimeout.getText());
             scaleMethods("readWeight");
+
             if (asyncModeEnabled) {
-                weightAM = 0;
-                if(!freezeEventsEnabled) txtSclDisplayWeight.setText("0.000 " + units);
-                if (chkSclAutoDisable.isSelected()) {
-                    chkSclDeviceEnable.setSelected(false);
-                    if(chkSclAutoDeviceEnable.isSelected())chkSclAutoDeviceEnable.setSelected(false);
-                    if(!chkSclDeviceEnable.isEnabled()) chkSclDeviceEnable.setEnabled(true);
+                Thread.sleep(100); // Sleep for 100ms to allow the scale hardware/driver time to update its weight status after initiating a read operation.
+                long startTime = System.currentTimeMillis();
+                if (ScaleService12Impl.getScaleWeightStatus() != READ_WEIGHT_STABLE_NON_ZERO_WEIGHT) {
+                    while ((System.currentTimeMillis() - startTime) <= scaleRWTimeout) {
+                        Thread.sleep(100);
+                    }
                 }
+                if(!freezeEventsEnabled) txtSclDisplayWeight.setText("0.000 " + units);
+                manageDeviceEnablementBasedOnScaleSettings();
             } else {
                 float weight = readWeight[0] / 1000f;
                 
@@ -2615,6 +2674,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 NumberFormat formatter = new DecimalFormat("#0.000");
                 txtSclDisplayWeight.setText(formatter.format(weight) + " " + units);
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Exception e) {
             JOptionPane.showMessageDialog(null, "Invalid Timeout", "Failed", JOptionPane.ERROR_MESSAGE);
             txtSclRWTimeout.setText("1000");
@@ -2665,7 +2726,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
 
     private void btnSclClearInputActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclClearInputActionPerformed
         scaleMethods("clearInput");
-        txtSclDisplayWeight.setText("");
     }//GEN-LAST:event_btnSclClearInputActionPerformed
 
     private void sclInternalActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sclInternalActionPerformed
@@ -2805,42 +2865,10 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         if (scanDataHex.isSelected()) {
             txtScnPropertyValue.setText(intermediateLayer.getHexEncodedDataLabel(bytes));
         } else {
-            txtScnPropertyValue.setText(new String(bytes));
+            txtScnPropertyValue.setText(BarcodeUtility.bytesToStringConversion(bytes));
         }
     }
     
-    private void cmbSclCommandActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbSclCommandActionPerformed
-        DirectIOBinding dIOCommand = (DirectIOBinding) cmbSclCommand.getSelectedItem();
-        txtSclInXml.setText(dIOCommand.getInXml());                        //display inXml in the textField
-
-    }//GEN-LAST:event_cmbSclCommandActionPerformed
-
-    private void btnSclExecuteActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclExecuteActionPerformed
-        DirectIOBinding dIOCommand = (DirectIOBinding) cmbSclCommand.getSelectedItem();
-        ScaleDeviceTypeBinder deviceTypeBinder = new ScaleDeviceTypeBinder(JposSampleApp.scale);
-        deviceParams = new StringBuffer();
-        deviceParams.append(txtSclInXml.getText());
-        statusScanner = new int[]{-1};
-        opCode = dIOCommand.getOpCode();
-
-        commonMethods("directInputOutput");
-        if (directIOC) {
-            txtSclOutXml.setText(deviceParams.toString());
-        } else {
-            txtSclOutXml.setText("");
-        }
-
-        boolean sclDeviceEnabled = intermediateLayer.checkDeviceEnable(deviceTypeBinder);
-        chkSclDeviceEnable.setSelected(sclDeviceEnabled);
-
-        txtSclStatus.setText(Arrays.toString(statusScanner).replace("[", " ").replace("]", " "));
-    }//GEN-LAST:event_btnSclExecuteActionPerformed
-
-    private void btnSclClearActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclClearActionPerformed
-        txtSclOutXml.setText("");
-        txtSclStatus.setText("");
-    }//GEN-LAST:event_btnSclClearActionPerformed
-
     private void cmbSclPropertiesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbSclPropertiesActionPerformed
         PropertyBinder propertyBinder = (PropertyBinder) cmbSclProperties.getSelectedItem();
         String type = propertyBinder.getType();
@@ -2877,6 +2905,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                     break;
             }
         } catch (Exception ex) {
+            txtSclPropertyValue.setText("");
             JOptionPane.showMessageDialog(null, "Exception in Properties section: " + ex.getMessage(), "Failed", JOptionPane.ERROR_MESSAGE);
         }
     }//GEN-LAST:event_cmbSclPropertiesActionPerformed
@@ -3034,13 +3063,17 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             autoDataEventEnableScanner = true;
             chkScnDataEventEnable.setSelected(true);
         } else {
+            dataEventEnabled = false;
             autoDataEventEnableScanner = false;
+            chkScnDataEventEnable.setSelected(false);
         }
         commonMethods("enableDataEvent");
         if (!dataEventEnableC) {
             chkScnAutoDataEventEnable.setSelected(false);
             chkScnDataEventEnable.setSelected(false);
+            autoDataEventEnableScanner = false;
         }
+        chkScnDataEventEnable.setEnabled(!autoDataEventEnableScanner);
     }//GEN-LAST:event_chkScnAutoDataEventEnableActionPerformed
 
     private void btnScnCheckHealthActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnScnCheckHealthActionPerformed
@@ -3142,14 +3175,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         commonMethods("open");       
     }//GEN-LAST:event_btnOpenActionPerformed
 
-    private void btnSclCopyActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclCopyActionPerformed
-        String outXml;
-        outXml = txtSclOutXml.getText();
-        StringSelection selection = new StringSelection(outXml);
-        Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-        clipboard.setContents(selection, selection);
-    }//GEN-LAST:event_btnSclCopyActionPerformed
-
     private void chkScnAutoDisableActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chkScnAutoDisableActionPerformed
         if (chkScnAutoDisable.isSelected()) {
             autoDisable = true;
@@ -3171,11 +3196,15 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     }//GEN-LAST:event_chkSclAutoDisableActionPerformed
 
     private void chkSclAutoDeviceEnableActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chkSclAutoDeviceEnableActionPerformed
-        autoDeviceEnable = chkSclAutoDeviceEnable.isSelected();
+        sclAutoDeviceEnable = chkSclAutoDeviceEnable.isSelected();
         
-        if (autoDeviceEnable) {
+        if (sclAutoDeviceEnable) {
             deviceEnabled = true;
             commonMethods("enableDevice");
+            // If enabling failed, deviceEnableC stays false — mirror the original behaviour
+            if (!deviceEnableC) {
+                sclAutoDeviceEnable = false;
+            }
         }
         else{
             deviceEnabled = false;
@@ -3183,17 +3212,21 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         }
         
         chkSclDeviceEnable.setSelected(deviceEnableC);
-        chkSclAutoDeviceEnable.setSelected(deviceEnableC);
-        chkSclDeviceEnable.setEnabled(!deviceEnableC);
+        chkSclAutoDeviceEnable.setSelected(sclAutoDeviceEnable);
+        chkSclDeviceEnable.setEnabled(!sclAutoDeviceEnable);
         chkSclEnableLiveWeight.setEnabled(!deviceEnableC);
     }//GEN-LAST:event_chkSclAutoDeviceEnableActionPerformed
 
     private void chkScnAutoDeviceEnableActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chkScnAutoDeviceEnableActionPerformed
-        autoDeviceEnable = chkScnAutoDeviceEnable.isSelected();
+        scnAutoDeviceEnable = chkScnAutoDeviceEnable.isSelected();
         
-        if (autoDeviceEnable) {
+        if (scnAutoDeviceEnable) {
             deviceEnabled = true;
             commonMethods("enableDevice");
+            // If enabling failed, mirror the same failure-reset behaviour as Scale.
+            if (!deviceEnableC) {
+                scnAutoDeviceEnable = false;
+            }
         }
         else{
             deviceEnabled = false;
@@ -3201,8 +3234,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         }
        
         chkScnDeviceEnable.setSelected(deviceEnableC);
-        chkScnAutoDeviceEnable.setSelected(deviceEnableC);
-        chkScnDeviceEnable.setEnabled(!deviceEnableC);
+        chkScnAutoDeviceEnable.setSelected(scnAutoDeviceEnable);
+        chkScnDeviceEnable.setEnabled(!scnAutoDeviceEnable);
     }//GEN-LAST:event_chkScnAutoDeviceEnableActionPerformed
 
     private void chkSclAutoDataEventEnableActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chkSclAutoDataEventEnableActionPerformed
@@ -3211,13 +3244,17 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
             autoDataEventEnableScale = true;
             chkSclDataEventEnable.setSelected(true);
         } else {
+            dataEventEnabled = false;
             autoDataEventEnableScale = false;
+            chkSclDataEventEnable.setSelected(false);
         }
         commonMethods("enableDataEvent");
         if (!dataEventEnableC) {
             chkSclAutoDataEventEnable.setSelected(false);
             chkSclDataEventEnable.setSelected(false);
+            autoDataEventEnableScale = false;
         }
+        chkSclDataEventEnable.setEnabled(!autoDataEventEnableScale);
     }//GEN-LAST:event_chkSclAutoDataEventEnableActionPerformed
 
     private void btnScnResetStatActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnScnResetStatActionPerformed
@@ -3316,6 +3353,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 deviceParams = new StringBuffer(" ");
             }
             txtScnOutXml.setText(deviceParams.toString());
+        } else {
+            txtScnOutXml.setText("");
         }
         boolean scnDeviceEnabled = intermediateLayer.checkDeviceEnable(deviceTypeBinder);
         chkScnDeviceEnable.setSelected(scnDeviceEnabled);
@@ -3353,13 +3392,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     }//GEN-LAST:event_chkScnDecodeDataActionPerformed
 
     private void btnClearInputActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnClearInputActionPerformed
-        txtScanData.setText("");
-        txtScanDataLabel.setText("");
-        txtScanDataType.setText("");      
-        scanData = "";
-        scanDataLabelText = "";
-        scanDataLabelHex = "";
-
         commonMethods("clearInput");
     }//GEN-LAST:event_btnClearInputActionPerformed
 
@@ -3378,6 +3410,64 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private void txtScnStatusActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_txtScnStatusActionPerformed
         // TODO add your handling code here:
     }//GEN-LAST:event_txtScnStatusActionPerformed
+
+    private void btnSclCopyActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclCopyActionPerformed
+        String outXml;
+        outXml = txtSclOutXml.getText();
+        StringSelection selection = new StringSelection(outXml);
+        Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+        clipboard.setContents(selection, selection);
+    }//GEN-LAST:event_btnSclCopyActionPerformed
+
+    private void btnSclClearActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclClearActionPerformed
+        txtSclOutXml.setText("");
+        txtSclStatus.setText("");
+    }//GEN-LAST:event_btnSclClearActionPerformed
+
+    private void btnSclExecuteActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSclExecuteActionPerformed
+        DirectIOBinding dIOCommand = (DirectIOBinding) cmbSclCommand.getSelectedItem();
+        ScaleDeviceTypeBinder deviceTypeBinder = new ScaleDeviceTypeBinder(JposSampleApp.scale);
+        deviceParams = new StringBuffer();
+        deviceParams.append(txtSclInXml.getText());
+        statusScanner = new int[]{-1};
+        opCode = dIOCommand.getOpCode();
+
+        commonMethods("directInputOutput");
+        if (directIOC) {
+            txtSclOutXml.setText(deviceParams.toString());
+        } else {
+            txtSclOutXml.setText("");
+        }
+
+        boolean sclDeviceEnabled = intermediateLayer.checkDeviceEnable(deviceTypeBinder);
+        chkSclDeviceEnable.setSelected(sclDeviceEnabled);
+
+        txtSclStatus.setText(Arrays.toString(statusScanner).replace("[", " ").replace("]", " "));
+    }//GEN-LAST:event_btnSclExecuteActionPerformed
+
+    private void cmbSclCommandActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbSclCommandActionPerformed
+        DirectIOBinding dIOCommand = (DirectIOBinding) cmbSclCommand.getSelectedItem();
+        txtSclInXml.setText(dIOCommand.getInXml());                        //display inXml in the textField
+    }//GEN-LAST:event_cmbSclCommandActionPerformed
+
+    private void txtClaimTimeoutKeyReleased(java.awt.event.KeyEvent evt) {                                            
+        keyReleased = true;
+        String timeoutValue = txtClaimTimeout.getText();
+        boolean stringNullOrEmpty = timeoutValue != null && !timeoutValue.isEmpty();
+        if(stringNullOrEmpty && !timeoutValue.matches("[0-9]+") && !timeoutValue.matches("-1|-"))
+        {      
+            txtClaimTimeout.setText(claimTimeoutText);
+        }
+    }
+
+    private void txtClaimTimeoutKeyPressed(java.awt.event.KeyEvent evt) {                                           
+    // This condition is applied to prevent updating the timeout value each time a key repeat occurs(holding down a key without releasing it) EX:111, holding down the 'Ctrl' and 'V' keys to paste a value
+        if(keyReleased && !txtClaimTimeout.getText().equals("-"))
+        {
+            claimTimeoutText = txtClaimTimeout.getText();
+            keyReleased = false;  
+        }
+    }
 
     //populate the properties combo-box
     public static void main(String args[]) {
@@ -3409,6 +3499,8 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JLabel Label_JPOS_Version;
+    private javax.swing.JLabel Label_Sample_App_Title;
     private javax.swing.JButton btnClaim;
     private javax.swing.JButton btnClearInput;
     private javax.swing.JButton btnClose;
@@ -3462,9 +3554,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
     private javax.swing.JComboBox cmbSclProperties;
     private javax.swing.JComboBox cmbScnCommand;
     private javax.swing.JComboBox cmbScnProperties;
-    private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
-    private javax.swing.JLabel jLabel3;
     private javax.swing.JPanel jPanel1;
     private javax.swing.JPanel jPanel2;
     private javax.swing.JScrollPane jScrollPane1;
@@ -3559,7 +3649,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         if (autoDataEventEnableScanner) {
             dataEventEnabled = true;
             commonMethods("enableDataEvent");
-            if(null != unUsedScannerTab) unUsedScannerTab = null;   
         } else {
             chkScnDataEventEnable.setSelected(false);
         }
@@ -3574,6 +3663,9 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 chkScnDeviceEnable.setSelected(scnDeviceEnabled);
             }
         }
+
+        // Clear only after every action that must target the scanner which raised the event.
+        if (null != unUsedScannerTab) unUsedScannerTab = null;
 
         if (scanDataHex.isSelected()) {
             txtScanDataLabel.setText(scanDataLabelHex);
@@ -3598,13 +3690,6 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         } else {
             chkSclDataEventEnable.setSelected(false);
         }
-
-        if (chkSclAutoDisable.isSelected()) {
-            if (chkSclAutoDeviceEnable.isSelected()) {
-                chkSclDeviceEnable.setSelected(true);
-                commonMethods("enableDevice");
-            } 
-        }
     }
 
     public void updateScaleUIAfterErrorEvent() throws JposException {
@@ -3615,6 +3700,7 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
         } else {
             chkSclDataEventEnable.setSelected(true);
         }
+        manageDeviceEnablementBasedOnScaleSettings();
     }
 
     @Override
@@ -3697,4 +3783,125 @@ public class JposSampleApp extends javax.swing.JFrame implements DataListener, S
                 break;
         }
     }
+       
+    private String getScaleWeightStatus(int scaleWeightStatus) {
+        switch (scaleWeightStatus) {
+            case ScaleConst.SCAL_SN_DISABLED:
+                return "Scale not enabled";
+            case ScaleConst.SCAL_SUE_WEIGHT_OVERWEIGHT:
+                return "Stable weight is over limit";
+            case ScaleConst.SCAL_SUE_WEIGHT_UNDER_ZERO:
+                return "Stable weight is under zero";
+            case ScaleConst.SCAL_SUE_WEIGHT_UNSTABLE:
+                return "Timed out with non-stable weight";
+            case ScaleConst.SCAL_SUE_NOT_READY:
+                return "Scale not ready";
+            case ScaleConst.SCAL_SUE_WEIGHT_ZERO:
+                return "Timed out with stable zero weight";
+            default:
+                return "";
+        }
+    }
+    
+    private void manageDeviceEnablementBasedOnScaleSettings() {
+        if ((chkSclAutoDisable.isSelected())) {
+            if (chkSclAutoDeviceEnable.isSelected()) {
+                deviceEnabled = true;
+                commonMethods("enableDevice");
+                chkSclDeviceEnable.setSelected(true);
+            } else {
+                deviceEnabled = false;
+                commonMethods("enableDevice");
+                chkSclDeviceEnable.setSelected(false);
+                if (!chkSclDeviceEnable.isEnabled()) {
+                    chkSclDeviceEnable.setEnabled(true);
+                }
+            }
+        }
+    }
+    
+     private void clearUIFields () {
+        try{
+            DeviceCategorySelection deviceC = new DeviceCategorySelection();
+            if(isScannerAvailable){
+                chkScnDeviceEnable.setSelected(false);
+                if(!chkScnDeviceEnable.isEnabled()) chkScnDeviceEnable.setEnabled(true);
+                chkScnDataEventEnable.setSelected(false);
+                if(!chkScnDataEventEnable.isEnabled()) chkScnDataEventEnable.setEnabled(true);
+                chkScnDecodeData.setSelected(false);
+                chkScnAutoDataEventEnable.setSelected(false);
+                chkScnAutoDeviceEnable.setSelected(false);
+                chkScnFreezeEvents.setSelected(false);
+                chkScnAutoDisable.setSelected(false);
+                chkScnPowerNotify.setSelected(false);
+                scnInternalCH.setSelected(true);
+                healthCheckType = JposConst.JPOS_CH_INTERNAL;
+                scanDataText.setSelected(true);
+                txtLogicalInfo.setText("");
+                txtDeviceInfo.setText("");
+                txtClaimTimeout.setText(DEFAULT_CLAIM_TIMEOUT);
+                txtScnInxml.setText("");
+                txtScnOutXml.setText("");
+                txtScnStatus.setText("");
+                txtScnHealthCheckText.setText("");
+                txtScanDataLabel.setText("");               
+                txtScanData.setText("");      
+                txtScanDataType.setText(""); 
+                txtScnPowerState.setText("");
+                txtScnPropertyValue.setText("");
+                lblScnStatistic.setText("");
+                txtScnStatOutput.setText("");
+                autoDataEventEnableScanner = false;
+                scnAutoDeviceEnable = false;
+                cmbScnProperties.setModel(deviceC.scannerProperty());
+                cmbScnCommand.setModel(deviceC.scnDirectIOCommand());
+                logicalDeviceName("Scanner");
+                scanDataLabelText = "";
+                scanDataLabelHex = "";
+                scanData = "";
+                scanDataType = 0;
+                scanDataCount = 0;
+            }
+            else if(isScaleAvailable){
+                asyncModeEnabled = false;
+                asyncModeC = false;
+                chkSclDeviceEnable.setSelected(false);
+                if(!chkSclDeviceEnable.isEnabled()) chkSclDeviceEnable.setEnabled(true);
+                chkSclDataEventEnable.setSelected(false);
+                if(!chkSclDataEventEnable.isEnabled()) chkSclDataEventEnable.setEnabled(true);
+                chkSclAsyncMode.setSelected(false);
+                chkSclAutoDeviceEnable.setSelected(false);
+                chkSclAutoDisable.setSelected(false);
+                chkSclEnableLiveWeight.setSelected(false);
+                chkSclFreezeEvents.setSelected(false);
+                if(!chkSclEnableLiveWeight.isEnabled()) chkSclEnableLiveWeight.setEnabled(true);
+                chkSclAutoDataEventEnable.setSelected(false);
+                sclAutoDeviceEnable = false;
+                sclInternal.setSelected(true);
+                healthCheckType = JposConst.JPOS_CH_INTERNAL;
+                txtLogicalInfo.setText("");
+                txtDeviceInfo.setText("");
+                txtClaimTimeout.setText(DEFAULT_CLAIM_TIMEOUT);
+                txtSclRWTimeout.setText("1000");
+                txtSclDisplayWeight.setText("");
+                txtSclLiveWeight.setText("");
+                txtSclInXml.setText("");
+                txtSclOutXml.setText("");
+                txtSclStatus.setText("");
+                txtSclCheckHealthText.setText("");
+                txtSclPropertyValue.setText("");
+                lblSclStatistic.setText("");
+                txtSclStatOutput.setText("");
+                autoDataEventEnableScale = false;
+                chkSclPowerNotify.setSelected(false);
+                cmbSclProperties.setModel(deviceC.scaleProperty());
+                cmbSclCommand.setModel(deviceC.sclDirectIOCommand());
+                logicalDeviceName("Scale  ");
+            }  
+
+        } catch (JposException ex){
+            Logger.getLogger(JposSampleApp.class.getName()).log(Level.SEVERE, "Error while clearing UI fields", ex);
+        }
+    }
+
    }

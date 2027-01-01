@@ -2,6 +2,7 @@ package JposTest.src;
 
 import static JposTest.src.JposSampleApp.*;
 import com.zebra.jpos.serviceonscale.directio.DirectIOStatus;
+import com.zebra.jpos.serviceonscanner.utility.BarcodeUtility;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.HashMap;
@@ -125,17 +126,15 @@ public class IntermediateLayer {
         String[] status = new String[2];
         try {
             device.setDeviceEnable(deviceEnabled);
-            if (deviceEnabled) {
-                status[0] = "Device Enabled";
-                deviceEnableC = true;
-            } else {
-                status[0] = "Device Disabled";
+            deviceEnableC = deviceEnabled;
+            status[0] = deviceEnableC ? "Device Enabled" : "Device Disabled";
+        } catch (JposException je) {
+            try {
+                deviceEnableC = device.getDeviceEnable();
+            } catch (JposException ex) {
                 deviceEnableC = false;
             }
-        } catch (JposException je) {
-            deviceEnableC = !deviceEnabled;
-            autoDeviceEnable = false;
-            status[0] = "Device Disabled";
+            status[0] = deviceEnableC ? "Device Enabled" : "Device Disabled";
             status[1] = exceptionDialog(je, "Failed to enable device " + "\nException: ");
         }
         return status;
@@ -312,7 +311,8 @@ public class IntermediateLayer {
             fastModeScannerC = true; 
             status[0] = "Fast Mode Enabled";
         } catch (JposException je) {
-            status[0] = "Fast Mode Disable";
+            fastModeScannerC = false;
+            status[0] = "Fast Mode Disabled";
             status[1] = exceptionDialog(je, "Failed to enable fast mode " + "\nException: ");
         }
         return status;
@@ -334,6 +334,7 @@ public class IntermediateLayer {
             fastModeScaleC = true;
             status[0] = "Fast Mode Enabled";
         } catch (JposException je) {
+            fastModeScaleC = false;
             status[0] = "Fast Mode Disabled";
             status[1] = exceptionDialog(je, "Failed to enable fast mode " + "\nException: ");
         }
@@ -430,6 +431,9 @@ public class IntermediateLayer {
             units = getUnit(device);
 
             status[0] = "Read Weight Performed";
+            if (!asyncModeC) {
+                status[1] = "Read Weight in Non-Asynchronous Mode. Weight : " + new DecimalFormat("#0.000").format( readWeight[0] / 1000f ) + " " + units;
+            }
         } catch (JposException je) {
             status[0] = "Read Weight Unsuccessful";
             status[1] = exceptionDialog(je, "Failed to read weight \"" + logicalName + "\"\nException: ");
@@ -642,7 +646,7 @@ public class IntermediateLayer {
         String[] status = new String[2];
         try {
             device.setDirectIO(opCode, csStatus, (Object) deviceParams);
-            status[0] = "Direct IO Successful";
+            status[0] = "Direct IO "+ getDirectIOString(device, opCode) +" Successful";
             directIOC = true;
             if (csStatus[0] != DirectIOStatus.STATUS_SUCCESS) {
                 JOptionPane.showMessageDialog(null, "Error", "Error performing DirectIO", JOptionPane.ERROR_MESSAGE);
@@ -651,7 +655,7 @@ public class IntermediateLayer {
             }
         } catch (JposException je) {
             directIOC = false;
-            status[0] = "Error in performing Direct IO";
+            status[0] = "Error in performing Direct IO "+ getDirectIOString(device, opCode);
             status[1] = exceptionDialog(je, "Exception ");
         }
         return status;
@@ -662,23 +666,31 @@ public class IntermediateLayer {
      *
      * @param device : object created from DeviceTypeBinder class
      * @param opCode : opCode of the Direct IO command
-     * @param csStatus : status of the command performed
+     * @param csStatus : status of the command performed; depending on
+     * {@code preserveReturnedStatus}, this may either be updated with a generic
+     * success/failure value or preserve the value returned by the underlying
+     * DirectIO call
      * @param deviceParams : InXml and OutXml values
+     * @param preserveReturnedStatus {@code true} to preserve the value
+     * returned in {@code csStatus[0]} by the underlying {@code setDirectIO()}
+     * call; {@code false} to overwrite it with the generic DirectIO status
      * @return status(String []) status[0]:indicates the status of the method
      * called status[1]:exception details
      */
-    public String[] ncrDirectIOAction(DeviceTypeBinder device, int opCode, int[] csStatus, Object deviceParams) {
+    public String[] ncrDirectIOAction(DeviceTypeBinder device, int opCode, int[] csStatus, Object deviceParams, boolean preserveReturnedStatus) {
         String[] status = new String[2];
         try {
             device.setDirectIO(opCode, csStatus, (Object) deviceParams);
-            status[0] = "Direct IO Successful";
-            csStatus[0] = DirectIOStatus.STATUS_SUCCESS;
+            status[0] = "Direct IO "+ getDirectIOString(device, opCode) +" Successful";
+            if(!preserveReturnedStatus)
+                csStatus[0] = DirectIOStatus.STATUS_SUCCESS;
             directIOC = true;
             
         } catch (JposException je) {
             directIOC = false;
-            csStatus[0] = -1;
-            status[0] = "Error in performing Direct IO";
+            if(!preserveReturnedStatus)
+                csStatus[0] = -1;
+            status[0] = "Error in performing Direct IO "+ getDirectIOString(device, opCode);
             status[1] = exceptionDialog(je, "Exception ");
         }
         return status;
@@ -688,12 +700,15 @@ public class IntermediateLayer {
         String[] status = new String[2];
         try {
             device.setDirectIO(opCode, csStatus, (Object) deviceParams);
-            status[0] = "Direct IO Successful";
+            units = getUnit((ScaleDeviceTypeBinder)device);
+            status[0] = "Direct IO "
+                    +com.zebra.jpos.serviceonscale.SvcDirectIO.directIOToString(opCode) 
+                    +" Successful. Weight: " + new DecimalFormat("#0.000").format( csStatus[0] / 1000f )+ " " + units;
             directIOC = true;
             
         } catch (JposException je) {
             directIOC = false;
-            status[0] = "Error in performing Direct IO";
+            status[0] = "Error in performing Direct IO "+com.zebra.jpos.serviceonscale.SvcDirectIO.directIOToString(opCode);
             status[1] = exceptionDialog(je, "Exception ");
         }
         return status;
@@ -716,6 +731,7 @@ public class IntermediateLayer {
         return deviceEnabled;
     }
 
+
     /**
      * This method is used to capture the bar codes read by the device.
      *
@@ -723,9 +739,9 @@ public class IntermediateLayer {
      */
     public void dataListenerEvent(ScannerDeviceTypeBinder device) {
         try {
-            scanDataLabelText = new String(device.getScanDataLabel());
+            scanDataLabelText = BarcodeUtility.bytesToStringConversion(device.getScanDataLabel()); //DNS-428 use bytesToStringConversion to prevent control characters being lost when building scan data label text
             scanDataLabelHex = getHexEncodedDataLabel(device.getScanDataLabel());
-            scanData = new String(device.getScanData());
+            scanData = BarcodeUtility.bytesToStringConversion(device.getScanData());
             scanDataType = device.getScanDataType();
             scanDataCount = device.getDataCount();
         } catch (JposException je) {
@@ -808,5 +824,16 @@ public class IntermediateLayer {
             Logger.getLogger(JposSampleApp.class.getName()).log(Level.SEVERE, null, ex);
         }
         return dUnits;
+    }
+    
+    /**
+     * This method returns DirectIO Names corresponding to Integer constants.
+     *
+     * @param device : object created from DeviceTypeBinder class
+     * @param opCode 
+     * @return DirectIO name in string format
+     */
+    private String getDirectIOString(DeviceTypeBinder device, int opCode) {
+        return (device.deviceCategory.equals("Scanner")) ? com.zebra.jpos.serviceonscanner.SvcDirectIO.directIOToString(opCode) : com.zebra.jpos.serviceonscale.SvcDirectIO.directIOToString(opCode);
     }
 }

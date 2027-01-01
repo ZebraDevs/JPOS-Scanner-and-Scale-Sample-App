@@ -18,6 +18,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 /**
  *
@@ -44,6 +46,8 @@ public class MultiJposSampleApp extends javax.swing.JFrame {
          
         initComponents();
        
+        registerWindowCloseHandler();
+        
         //Add Scale tab
         String tabScaleName = JPOS_SCALE;
         addOrRemoveTab(tabScaleName);
@@ -208,6 +212,9 @@ public class MultiJposSampleApp extends javax.swing.JFrame {
                 if(tabName.contains(JPOS_SCANNER)){
                    JposSampleApp.closeScanner(tabName); 
                    JposSampleApp.scannersList.remove(tabName);
+                } else if(tabName.contains(JPOS_SCALE)){
+                    // Close the shared scale control when its tab is closed forcefully from the tab close icon.
+                    JposSampleApp.closeScale();
                 }
             }
             
@@ -240,6 +247,18 @@ public class MultiJposSampleApp extends javax.swing.JFrame {
         else if(indexScale < 0){
           scaleBtn.setEnabled(true);
         }
+    }
+    
+    /**
+    * Registers a window closing handler to close all opened scanner service instances before the application shuts down.
+    */
+    private void registerWindowCloseHandler() {
+        super.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                JposSampleApp.closeAllScanners();
+            }
+        });
     }
     
     /**
